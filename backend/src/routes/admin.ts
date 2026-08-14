@@ -1,4 +1,3 @@
-import { qs, qsr, qsn } from '../utils/query';
 /**
  * admin.ts — Admin panel routes for Cuba Libre
  * All routes require ADMIN role. Covers platform stats, listing verification
@@ -11,6 +10,7 @@ import { z } from 'zod';
 import prisma from '../db';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { creditLibre } from './libre';
+import { qsr, qsn } from '../utils/query';
 
 const router = Router();
 
@@ -261,6 +261,196 @@ router.get('/emergency-pool', async (_req, res) => {
       totalin:  (pool?.totalin  ?? 0n).toString(),
       totalout: (pool?.totalout ?? 0n).toString(),
     });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Google Places enrichment ─────────────────────────────────────────────────
+
+const PLACES_API_KEY = () => process.env.GOOGLE_PLACES_API_KEY ?? '';
+
+interface PlacesResult {
+  placeId:      string;
+  rating:       number | null;
+  reviewCount:  number | null;
+  phone:        string | null;
+  website:      string | null;
+  openingHours: string | null;
+  photos:       string[];
+}
+
+async function findGooglePlace(name: string, lat: number, lon: number): Promise<PlacesResult | null> {
+  const key = PLACES_API_KEY();
+  if (!key) throw new Error('GOOGLE_PLACES_API_KEY not configured');
+
+  // Text Search — find the best match near the coordinates
+  const textParams = new URLSearchParams({
+    query:    `${name} Cuba`,
+    location: `${lat},${lon}`,
+    radius:   '500',
+    key,
+  });
+  const textResp = await fetch(
+    `https://maps.googleapis.com/maps/api/place/textsearch/json?${textParams}`,
+    { signal: AbortSignal.timeout(8000) },
+  );
+  if (!textResp.ok) throw new Error(`Places Text Search HTTP ${textResp.status}`);
+  const textData = await textResp.json() as any;
+  if (!textData.results?.length) return null;
+
+  const placeId = textData.results[0].place_id as string;
+
+  // Place Details — get full info for the best match
+  const detailParams = new URLSearchParams({
+    place_id: placeId,
+    fields:   'name,rating,user_ratings_total,international_phone_number,website,opening_hours,photos',
+    key,
+    language: 'es',
+  });
+  const detailResp = await fetch(
+    `https://maps.googleapis.com/maps/api/place/details/json?${detailParams}`,
+    { signal: AbortSignal.timeout(8000) },
+  );
+  if (!detailResp.ok) throw new Error(`Places Details HTTP ${detailResp.status}`);
+  const detailData = await detailResp.json() as any;
+  const r = detailData.result ?? {};
+
+  // Photos — up to 3 photo URLs (maxwidth 800)
+  const photoUrls: string[] = (r.photos ?? []).slice(0, 3).map((p: any) =>
+    `https://maps.googleapis.com/maps/api/place/photo?maxwidth=800&photo_reference=${p.photo_reference}&key=${key}`
+  );
+
+  return {
+    placeId,
+    rating:       r.rating        ?? null,
+    reviewCount:  r.user_ratings_total ?? null,
+    phone:        r.international_phone_number ?? null,
+    website:      r.website       ?? null,
+    openingHours: r.opening_hours?.weekday_text?.join(' | ') ?? null,
+    photos:       photoUrls,
+  };
+}
+
+// GET /admin/places/status — enrichment coverage stats
+router.get('/places/status', async (_req, res) => {
+  try {
+    const [total, enriched, withCoords] = await Promise.all([
+      prisma.listing.count({ where: { active: true } }),
+      prisma.listing.count({ where: { googleplaceid: { not: null } } }),
+      prisma.listing.count({ where: { latitude: { not: null }, longitude: { not: null } } }),
+    ]);
+    const configured = !!PLACES_API_KEY();
+    res.json({ total, enriched, withCoords, unenriched: withCoords - enriched, configured });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /admin/places/enrich/:id — enrich one listing
+router.post('/places/enrich/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    const listing = await prisma.listing.findUnique({ where: { id: qsr(req.params.id) } });
+    if (!listing) return res.status(404).json({ error: 'Listing not found' });
+    if (!listing.latitude || !listing.longitude)
+      return res.status(400).json({ error: 'Listing has no coordinates — cannot search Places' });
+
+    const place = await findGooglePlace(listing.name, listing.latitude, listing.longitude);
+    if (!place) return res.status(404).json({ error: 'No Google Place found for this listing' });
+
+    const updated = await prisma.listing.update({
+      where: { id: listing.id },
+      data: {
+        googleplaceid:     place.placeId,
+        googlerating:      place.rating,
+        googlereviewcount: place.reviewCount,
+        googleenrichedat:  new Date(),
+        // Only back-fill contact info if listing doesn't already have it
+        phone:        listing.phone        || place.phone   || undefined,
+        website:      listing.website      || place.website || undefined,
+        openinghours: listing.openinghours || place.openingHours || undefined,
+        photos:       listing.photos.length ? listing.photos : place.photos,
+      },
+    });
+    res.json({ success: true, placeId: place.placeId, rating: place.rating, reviews: place.reviewCount, listing: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /admin/places/enrich-batch — enrich all un-enriched listings (async, responds immediately)
+router.post('/places/enrich-batch', async (req: AuthRequest, res: Response) => {
+  const limitPerRun = qsn(req.query.limit, 100);
+  res.json({ message: `Google Places batch enrichment started for up to ${limitPerRun} listings`, ts: new Date().toISOString() });
+
+  // Run after response is sent
+  setImmediate(async () => {
+    try {
+      const listings = await prisma.listing.findMany({
+        where:   { googleplaceid: null, latitude: { not: null }, longitude: { not: null }, active: true },
+        take:    limitPerRun,
+        orderBy: { reviewcount: 'desc' }, // highest-reviewed first
+      });
+
+      let ok = 0, miss = 0, err = 0;
+      for (const l of listings) {
+        try {
+          const place = await findGooglePlace(l.name, l.latitude!, l.longitude!);
+          if (!place) { miss++; continue; }
+          await prisma.listing.update({
+            where: { id: l.id },
+            data: {
+              googleplaceid:     place.placeId,
+              googlerating:      place.rating,
+              googlereviewcount: place.reviewCount,
+              googleenrichedat:  new Date(),
+              phone:        l.phone        || place.phone   || undefined,
+              website:      l.website      || place.website || undefined,
+              openinghours: l.openinghours || place.openingHours || undefined,
+              photos:       l.photos.length ? l.photos : place.photos,
+            },
+          });
+          ok++;
+          // Be kind to the Google API — 10 req/s max on standard quota
+          await new Promise(r => setTimeout(r, 110));
+        } catch {
+          err++;
+        }
+      }
+      console.log(`✅ Places batch: enriched=${ok} nomatch=${miss} errors=${err}`);
+    } catch (e: any) {
+      console.error('❌ Places batch failed:', e.message);
+    }
+  });
+});
+
+// GET /admin/places/listings — listings table for admin UI (with enrichment status)
+router.get('/places/listings', async (req, res) => {
+  try {
+    const { province, enriched, page = '1', limit = '50' } = req.query as Record<string, string>;
+    const skip  = (parseInt(page) - 1) * parseInt(limit);
+    const where: any = { active: true, latitude: { not: null } };
+    if (province) where.province = province;
+    if (enriched === 'false') where.googleplaceid = null;
+    if (enriched === 'true')  where.googleplaceid = { not: null };
+
+    const [listings, total] = await Promise.all([
+      prisma.listing.findMany({
+        where,
+        skip,
+        take:    parseInt(limit),
+        orderBy: { createdat: 'desc' },
+        select: {
+          id: true, name: true, province: true, category: true,
+          osmid: true, googleplaceid: true, googlerating: true,
+          googlereviewcount: true, googleenrichedat: true,
+          latitude: true, longitude: true, phone: true, website: true,
+        },
+      }),
+      prisma.listing.count({ where }),
+    ]);
+
+    res.json({ listings, total });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

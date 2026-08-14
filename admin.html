@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cuba Libre — Admin</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #080f20;
+      --surface:   #0d1a3a;
+      --surface2:  #112244;
+      --border:    rgba(255,255,255,0.10);
+      --text:      #e8eaf0;
+      --muted:     rgba(255,255,255,0.45);
+      --blue:      #3b82f6;
+      --green:     #22c55e;
+      --amber:     #f59e0b;
+      --red:       #ef4444;
+      --cuba-blue: #002a8f;
+      --cuba-red:  #cf142b;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+      font-size: 14px; line-height: 1.5;
+    }
+
+    /* ── Layout ── */
+    .shell { display: flex; min-height: 100vh; }
+    .sidebar {
+      width: 220px; flex-shrink: 0;
+      background: var(--surface); border-right: 1px solid var(--border);
+      padding: 20px 0; display: flex; flex-direction: column;
+    }
+    .logo {
+      padding: 0 20px 24px; font-size: 1.1rem; font-weight: 700;
+      border-bottom: 1px solid var(--border); color: #fff;
+    }
+    .logo span { color: var(--cuba-red); }
+    .nav { padding: 16px 0; flex: 1; }
+    .nav-link {
+      display: block; padding: 9px 20px; color: var(--muted);
+      cursor: pointer; border-left: 3px solid transparent;
+      transition: all 0.15s; text-decoration: none; font-size: 0.88rem;
+    }
+    .nav-link:hover, .nav-link.active {
+      color: #fff; background: rgba(255,255,255,0.05);
+      border-left-color: var(--cuba-red);
+    }
+    .main { flex: 1; overflow-y: auto; }
+    .topbar {
+      padding: 16px 28px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--surface); position: sticky; top: 0; z-index: 10;
+    }
+    .topbar h1 { font-size: 1.1rem; font-weight: 600; }
+    .page { padding: 28px; display: none; }
+    .page.active { display: block; }
+
+    /* ── Auth overlay ── */
+    #auth-overlay {
+      position: fixed; inset: 0; background: var(--bg);
+      display: flex; align-items: center; justify-content: center; z-index: 999;
+    }
+    .auth-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 36px; width: 340px;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.5);
+    }
+    .auth-box h2 { margin-bottom: 24px; font-size: 1.2rem; }
+    .auth-box input {
+      width: 100%; padding: 11px 14px; margin-bottom: 12px;
+      background: rgba(255,255,255,0.07); border: 1px solid var(--border);
+      border-radius: 8px; color: #fff; font-size: 0.9rem; outline: none;
+    }
+    .auth-box input:focus { border-color: var(--blue); }
+    .auth-error { color: #ff6b6b; font-size: 0.82rem; margin-bottom: 10px; }
+
+    /* ── Cards ── */
+    .stats-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 16px; margin-bottom: 28px;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 20px;
+    }
+    .stat-card .val { font-size: 1.8rem; font-weight: 700; line-height: 1; }
+    .stat-card .lbl { color: var(--muted); font-size: 0.78rem; margin-top: 6px; }
+    .stat-card.green .val { color: var(--green); }
+    .stat-card.blue  .val { color: var(--blue); }
+    .stat-card.amber .val { color: var(--amber); }
+    .stat-card.red   .val { color: var(--red); }
+
+    /* ── Sections ── */
+    .section { background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; margin-bottom: 24px; overflow: hidden; }
+    .section-head {
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .section-head h3 { font-size: 0.95rem; font-weight: 600; }
+    .section-body { padding: 20px; }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 16px; border-radius: 8px; border: none;
+      font-size: 0.85rem; font-weight: 500; cursor: pointer;
+      transition: all 0.15s; white-space: nowrap;
+    }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-success { background: var(--green); color: #000; }
+    .btn-success:hover { filter: brightness(0.9); }
+    .btn-amber  { background: var(--amber); color: #000; }
+    .btn-amber:hover { filter: brightness(0.9); }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-danger:hover { filter: brightness(0.9); }
+    .btn-ghost {
+      background: rgba(255,255,255,0.07); color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,0.12); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-sm { padding: 5px 11px; font-size: 0.78rem; }
+
+    /* ── Table ── */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th {
+      text-align: left; padding: 10px 12px; color: var(--muted);
+      border-bottom: 1px solid var(--border); font-weight: 500;
+      white-space: nowrap;
+    }
+    td { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255,255,255,0.025); }
+
+    /* ── Badges ── */
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 20px;
+      font-size: 0.72rem; font-weight: 500;
+    }
+    .badge-green { background: rgba(34,197,94,0.15); color: var(--green); }
+    .badge-amber { background: rgba(245,158,11,0.15); color: var(--amber); }
+    .badge-red   { background: rgba(239,68,68,0.15);  color: var(--red); }
+    .badge-blue  { background: rgba(59,130,246,0.15); color: var(--blue); }
+    .badge-grey  { background: rgba(255,255,255,0.08); color: var(--muted); }
+
+    /* ── Misc ── */
+    .pill-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .pill {
+      padding: 5px 14px; border-radius: 20px; font-size: 0.8rem;
+      border: 1px solid var(--border); cursor: pointer;
+      transition: all 0.15s; background: transparent; color: var(--muted);
+    }
+    .pill.active, .pill:hover { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .log-box {
+      background: #040c1a; border: 1px solid var(--border);
+      border-radius: 8px; padding: 14px; font-family: monospace;
+      font-size: 0.78rem; color: #88ccff; max-height: 220px;
+      overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+    }
+    .toast {
+      position: fixed; bottom: 24px; right: 24px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 20px; font-size: 0.85rem;
+      z-index: 9999; opacity: 0; transform: translateY(8px);
+      transition: all 0.25s; pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.err { border-color: rgba(239,68,68,0.4); color: #ff8888; }
+    .progress-bar {
+      height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; overflow: hidden;
+    }
+    .progress-fill { height: 100%; background: var(--blue); border-radius: 3px; transition: width 0.4s; }
+    .input {
+      padding: 9px 13px; background: rgba(255,255,255,0.07);
+      border: 1px solid var(--border); border-radius: 8px;
+      color: #fff; font-size: 0.88rem; outline: none;
+    }
+    .input:focus { border-color: var(--blue); }
+    select.input { cursor: pointer; }
+    .flex { display: flex; }
+    .gap-2 { gap: 8px; }
+    .gap-3 { gap: 12px; }
+    .items-center { align-items: center; }
+    .flex-wrap { flex-wrap: wrap; }
+    .muted { color: var(--muted); }
+    .mt-3 { margin-top: 12px; }
+    .mt-4 { margin-top: 16px; }
+    .rating { color: var(--amber); }
+    @media (max-width: 768px) {
+      .sidebar { display: none; }
+      .stats-row { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Auth overlay ─────────────────────────────────────────────────────────── -->
+<div id="auth-overlay">
+  <div class="auth-box">
+    <h2>★ Cuba Libre Admin</h2>
+    <div id="auth-err" class="auth-error" style="display:none"></div>
+    <input type="email"    id="a-email" placeholder="Email" autocomplete="email">
+    <input type="password" id="a-pass"  placeholder="Contraseña" autocomplete="current-password">
+    <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="doLogin()">Entrar</button>
+  </div>
+</div>
+
+<!-- ── Shell ────────────────────────────────────────────────────────────────── -->
+<div class="shell" id="shell" style="display:none">
+
+  <aside class="sidebar">
+    <div class="logo">★ cuba<span> libre</span> <small style="font-size:0.65rem;color:var(--muted);display:block">Admin Panel</small></div>
+    <nav class="nav">
+      <a class="nav-link active" onclick="goto('overview')">📊 Overview</a>
+      <a class="nav-link" onclick="goto('scraper')">🗺️ OSM Scraper</a>
+      <a class="nav-link" onclick="goto('places')">📍 Google Places</a>
+      <a class="nav-link" onclick="goto('listings')">📋 Listings</a>
+      <a class="nav-link" onclick="goto('users')">👥 Users</a>
+      <a class="nav-link" onclick="goto('solidarity')">❤ Solidarity</a>
+      <a class="nav-link" onclick="goto('libre')">⚡ Libre</a>
+    </nav>
+    <div style="padding:16px 20px;border-top:1px solid var(--border)">
+      <button class="btn btn-ghost btn-sm" onclick="logout()" style="width:100%">Logout</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <h1 id="page-title">Overview</h1>
+      <div class="flex gap-2">
+        <span id="admin-name" class="muted" style="font-size:0.82rem"></span>
+      </div>
+    </div>
+
+    <!-- ── Overview ─────────────────────────────────────────────────────────── -->
+    <div class="page active" id="page-overview">
+      <div class="stats-row" id="stats-row">
+        <div class="stat-card green"><div class="val" id="s-users">—</div><div class="lbl">Users</div></div>
+        <div class="stat-card blue"><div class="val" id="s-listings">—</div><div class="lbl">Active Listings</div></div>
+        <div class="stat-card amber"><div class="val" id="s-events">—</div><div class="lbl">Events</div></div>
+        <div class="stat-card"><div class="val" id="s-classifieds">—</div><div class="lbl">Classifieds</div></div>
+        <div class="stat-card green"><div class="val" id="s-libre">—</div><div class="lbl">Libre in Circulation</div></div>
+        <div class="stat-card amber"><div class="val" id="s-solidarity">—</div><div class="lbl">Solidarity (USD)</div></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head"><h3>Province Breakdown</h3></div>
+        <div class="section-body">
+          <div class="table-wrap"><table id="province-table">
+            <thead><tr><th>Province</th><th>Listings</th><th>Bar</th></tr></thead>
+            <tbody id="province-body"><tr><td colspan="3" class="muted">Loading…</td></tr></tbody>
+          </table></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── OSM Scraper ───────────────────────────────────────────────────────── -->
+    <div class="page" id="page-scraper">
+      <div class="section">
+        <div class="section-head">
+          <h3>OSM Overpass Scraper</h3>
+          <button class="btn btn-primary" id="scrape-btn" onclick="runScraper()">▶ Run Now</button>
+        </div>
+        <div class="section-body">
+          <p class="muted" style="margin-bottom:16px">
+            Queries OpenStreetMap's Overpass API for all Cuban amenities, shops, tourism, leisure, craft, historic, sport, and natural POIs.
+            Runs automatically 4× per day via Vercel cron + GitHub Actions (00:00 · 06:00 · 12:00 · 18:00 UTC).
+          </p>
+
+          <div class="flex gap-3 flex-wrap" style="margin-bottom:16px">
+            <div>
+              <div class="muted" style="font-size:0.75rem;margin-bottom:6px">Province (optional)</div>
+              <select class="input" id="scrape-province">
+                <option value="">All Cuba</option>
+                <option>Pinar del Río</option><option>Artemisa</option><option>La Habana</option>
+                <option>Mayabeque</option><option>Matanzas</option><option>Cienfuegos</option>
+                <option>Villa Clara</option><option>Sancti Spíritus</option><option>Ciego de Ávila</option>
+                <option>Camagüey</option><option>Las Tunas</option><option>Holguín</option>
+                <option>Granma</option><option>Santiago de Cuba</option><option>Guantánamo</option>
+                <option>Isla de la Juventud</option>
+              </select>
+            </div>
+            <div>
+              <div class="muted" style="font-size:0.75rem;margin-bottom:6px">OSM Type (optional)</div>
+              <select class="input" id="scrape-type">
+                <option value="">All types</option>
+                <option>amenity</option><option>shop</option><option>tourism</option>
+                <option>leisure</option><option>craft</option><option>historic</option>
+                <option>sport</option><option>natural</option><option>healthcare</option><option>office</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:10px;padding:14px;margin-bottom:16px;font-size:0.82rem">
+            <strong>OSM Types scraped:</strong><br>
+            amenity (restaurants, hotels, hospitals, banks, schools…) · shop (stores, bakeries, crafts…) ·
+            tourism (museums, attractions, viewpoints…) · leisure (parks, stadiums, pools…) ·
+            <strong>craft</strong> (distilleries, cigar factories, ceramics…) ·
+            <strong>historic</strong> (forts, castles, monuments, ruins…) ·
+            <strong>sport</strong> (baseball stadiums!, boxing gyms, pitches…) ·
+            <strong>natural</strong> (beaches, caves, reefs, peaks…)
+          </div>
+
+          <button class="btn btn-ghost btn-sm" onclick="runDryRun()" style="margin-bottom:14px">🔍 Dry Run (no DB writes)</button>
+
+          <div class="log-box" id="scrape-log">Ready. Click "Run Now" to start a scrape.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Google Places ─────────────────────────────────────────────────────── -->
+    <div class="page" id="page-places">
+      <div class="stats-row" style="grid-template-columns:repeat(4,1fr)">
+        <div class="stat-card blue"><div class="val" id="p-total">—</div><div class="lbl">Total Listings</div></div>
+        <div class="stat-card green"><div class="val" id="p-enriched">—</div><div class="lbl">Google-Enriched</div></div>
+        <div class="stat-card amber"><div class="val" id="p-unenriched">—</div><div class="lbl">Pending Enrichment</div></div>
+        <div class="stat-card"><div class="val" id="p-pct">—</div><div class="lbl">Coverage %</div></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h3>Google Places Enrichment</h3>
+          <div class="flex gap-2">
+            <button class="btn btn-ghost btn-sm" onclick="loadPlacesListings()">↺ Refresh</button>
+            <button class="btn btn-amber" onclick="runBatchEnrich(50)">⚡ Enrich Next 50</button>
+            <button class="btn btn-success" onclick="runBatchEnrich(200)">⚡⚡ Enrich 200</button>
+          </div>
+        </div>
+        <div class="section-body">
+          <div id="places-api-warning" style="display:none;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:8px;padding:12px;margin-bottom:16px;font-size:0.82rem;color:#ff8888">
+            ⚠ GOOGLE_PLACES_API_KEY is not configured on the server. Add it to Vercel environment variables, then redeploy.
+          </div>
+          <div class="flex gap-2 items-center flex-wrap" style="margin-bottom:14px">
+            <select class="input" id="p-province-filter" onchange="loadPlacesListings()">
+              <option value="">All Provinces</option>
+              <option>La Habana</option><option>Santiago de Cuba</option><option>Camagüey</option>
+              <option>Holguín</option><option>Villa Clara</option><option>Matanzas</option>
+              <option>Granma</option><option>Las Tunas</option><option>Cienfuegos</option>
+              <option>Pinar del Río</option><option>Sancti Spíritus</option><option>Guantánamo</option>
+              <option>Artemisa</option><option>Mayabeque</option><option>Isla de la Juventud</option>
+            </select>
+            <select class="input" id="p-enriched-filter" onchange="loadPlacesListings()">
+              <option value="">All listings</option>
+              <option value="false">Not enriched</option>
+              <option value="true">Already enriched</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Province</th><th>Category</th><th>Google ID</th><th>Rating</th><th>Reviews</th><th>Action</th></tr></thead>
+              <tbody id="places-body"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="places-pagination" class="flex gap-2 mt-3"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Listings ──────────────────────────────────────────────────────────── -->
+    <div class="page" id="page-listings">
+      <div class="section">
+        <div class="section-head">
+          <h3>Listings</h3>
+          <div class="flex gap-2">
+            <select class="input" id="l-verified" onchange="loadListings()">
+              <option value="">All</option>
+              <option value="false">Unverified</option>
+              <option value="true">Verified</option>
+            </select>
+            <select class="input" id="l-province" onchange="loadListings()">
+              <option value="">All Provinces</option>
+              <option>La Habana</option><option>Santiago de Cuba</option><option>Camagüey</option>
+              <option>Holguín</option><option>Villa Clara</option><option>Matanzas</option>
+            </select>
+          </div>
+        </div>
+        <div class="section-body">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Province</th><th>Category</th><th>Source</th><th>Verified</th><th>Action</th></tr></thead>
+              <tbody id="listings-body"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="listings-pagination" class="flex gap-2 mt-3"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Users ─────────────────────────────────────────────────────────────── -->
+    <div class="page" id="page-users">
+      <div class="section">
+        <div class="section-head"><h3>Users</h3></div>
+        <div class="section-body">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Email</th><th>Province</th><th>Role</th><th>Libre</th><th>Joined</th></tr></thead>
+              <tbody id="users-body"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Solidarity ────────────────────────────────────────────────────────── -->
+    <div class="page" id="page-solidarity">
+      <div class="section">
+        <div class="section-head"><h3>Solidarity Gifts</h3></div>
+        <div class="section-body">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>From</th><th>Target</th><th>Amount USD</th><th>Libre</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody id="solidarity-body"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Libre ──────────────────────────────────────────────────────────────── -->
+    <div class="page" id="page-libre">
+      <div class="section">
+        <div class="section-head"><h3>Grant Libre to User</h3></div>
+        <div class="section-body">
+          <div class="flex gap-3 flex-wrap" style="margin-bottom:14px">
+            <input class="input" id="grant-userid" placeholder="User ID (uuid)" style="flex:1;min-width:260px">
+            <input class="input" id="grant-amount" type="number" placeholder="Amount" style="width:120px" value="100">
+            <input class="input" id="grant-reason" placeholder="Reason" style="flex:1;min-width:200px">
+            <button class="btn btn-success" onclick="grantLibre()">Grant ⚡</button>
+          </div>
+          <div id="grant-result" class="muted" style="font-size:0.82rem"></div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /.main -->
+</div><!-- /.shell -->
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+const API = window.CUBA_API || 'https://api.cuba.red';
+let token = localStorage.getItem('cuba_admin_token') || '';
+let placesPage = 1, listingsPage = 1;
+
+// ── Auth ───────────────────────────────────────────────────────────────────────
+
+async function doLogin() {
+  const email = document.getElementById('a-email').value;
+  const pass  = document.getElementById('a-pass').value;
+  const err   = document.getElementById('auth-err');
+  err.style.display = 'none';
+  try {
+    const r = await fetch(`${API}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: pass }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Login failed');
+    if (d.user?.role !== 'ADMIN') throw new Error('Not an admin account');
+    token = d.token;
+    localStorage.setItem('cuba_admin_token', token);
+    document.getElementById('admin-name').textContent = d.user.name || d.user.email;
+    bootstrap();
+  } catch (e) {
+    err.textContent = e.message; err.style.display = 'block';
+  }
+}
+
+document.getElementById('a-pass').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doLogin();
+});
+
+function logout() {
+  localStorage.removeItem('cuba_admin_token'); token = '';
+  document.getElementById('shell').style.display = 'none';
+  document.getElementById('auth-overlay').style.display = 'flex';
+}
+
+// ── API helper ────────────────────────────────────────────────────────────────
+
+async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`, ...(opts.headers || {}) };
+  const r = await fetch(`${API}${path}`, { ...opts, headers });
+  if (r.status === 401 || r.status === 403) { logout(); throw new Error('Session expired'); }
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+
+// ── Navigation ─────────────────────────────────────────────────────────────────
+
+const PAGE_TITLES = {
+  overview: 'Overview', scraper: 'OSM Scraper',
+  places: 'Google Places Enrichment', listings: 'Listings',
+  users: 'Users', solidarity: 'Solidarity Gifts', libre: 'Libre Currency',
+};
+
+function goto(page) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+  const el = document.getElementById(`page-${page}`);
+  if (el) el.classList.add('active');
+  const navEl = [...document.querySelectorAll('.nav-link')].find(l => l.getAttribute('onclick')?.includes(page));
+  if (navEl) navEl.classList.add('active');
+  document.getElementById('page-title').textContent = PAGE_TITLES[page] || page;
+  // Lazy-load data per page
+  if (page === 'places')    { loadPlacesStatus(); loadPlacesListings(); }
+  if (page === 'listings')  loadListings();
+  if (page === 'users')     loadUsers();
+  if (page === 'solidarity')loadSolidarity();
+}
+
+// ── Toast ────────────────────────────────────────────────────────────────────
+
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `toast show${isErr ? ' err' : ''}`;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+// ── Overview ──────────────────────────────────────────────────────────────────
+
+async function loadOverview() {
+  try {
+    const d = await api('/api/admin/stats');
+    document.getElementById('s-users').textContent      = d.users.toLocaleString();
+    document.getElementById('s-listings').textContent   = d.listings.toLocaleString();
+    document.getElementById('s-events').textContent     = d.events.toLocaleString();
+    document.getElementById('s-classifieds').textContent= d.classifieds.toLocaleString();
+    document.getElementById('s-libre').textContent      = Number(d.libreInCirculation).toLocaleString();
+    document.getElementById('s-solidarity').textContent = `$${(d.totalSolidarityUsd ?? 0).toFixed(0)}`;
+  } catch(e) { toast(e.message, true); }
+
+  try {
+    const ps = await api('/api/geo/province-stats');
+    const max = Math.max(...ps.map(p => p._count.id), 1);
+    const tbody = document.getElementById('province-body');
+    tbody.innerHTML = ps.map(p => `
+      <tr>
+        <td>${p.province}</td>
+        <td>${p._count.id.toLocaleString()}</td>
+        <td style="width:40%">
+          <div class="progress-bar">
+            <div class="progress-fill" style="width:${Math.round(p._count.id / max * 100)}%"></div>
+          </div>
+        </td>
+      </tr>`).join('');
+  } catch {}
+}
+
+// ── OSM Scraper ───────────────────────────────────────────────────────────────
+
+function appendLog(msg) {
+  const box = document.getElementById('scrape-log');
+  box.textContent += (box.textContent ? '\n' : '') + msg;
+  box.scrollTop = box.scrollHeight;
+}
+
+async function runScraper(dryRun = false) {
+  const province = document.getElementById('scrape-province').value;
+  const type     = document.getElementById('scrape-type').value;
+  const btn      = document.getElementById('scrape-btn');
+  btn.disabled   = true;
+  const box      = document.getElementById('scrape-log');
+  box.textContent = `[${new Date().toISOString()}] Sending scrape request…`;
+  try {
+    const params = new URLSearchParams({ dryRun: String(dryRun) });
+    if (province) params.set('province', province);
+    if (type)     params.set('type', type);
+    const d = await api(`/api/cron/scrape-osm?${params}`, { method: 'POST' });
+    appendLog(d.message || 'Started');
+    appendLog('Scrape is running in the background. Check server logs for progress.');
+    toast('Scrape started — check server logs');
+  } catch(e) {
+    appendLog(`ERROR: ${e.message}`);
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function runDryRun() { runScraper(true); }
+
+// ── Google Places status ──────────────────────────────────────────────────────
+
+async function loadPlacesStatus() {
+  try {
+    const d = await api('/api/admin/places/status');
+    document.getElementById('p-total').textContent     = d.total.toLocaleString();
+    document.getElementById('p-enriched').textContent  = d.enriched.toLocaleString();
+    document.getElementById('p-unenriched').textContent= d.unenriched.toLocaleString();
+    document.getElementById('p-pct').textContent       = d.withCoords > 0
+      ? `${Math.round(d.enriched / d.withCoords * 100)}%` : '—';
+    document.getElementById('places-api-warning').style.display = d.configured ? 'none' : 'block';
+  } catch {}
+}
+
+async function loadPlacesListings() {
+  const province = document.getElementById('p-province-filter').value;
+  const enriched = document.getElementById('p-enriched-filter').value;
+  const params   = new URLSearchParams({ page: String(placesPage), limit: '50' });
+  if (province) params.set('province', province);
+  if (enriched) params.set('enriched', enriched);
+  const tbody = document.getElementById('places-body');
+  tbody.innerHTML = `<tr><td colspan="7" class="muted">Loading…</td></tr>`;
+  try {
+    const d = await api(`/api/admin/places/listings?${params}`);
+    tbody.innerHTML = d.listings.map(l => `
+      <tr>
+        <td>${l.name}</td>
+        <td>${l.province}</td>
+        <td>${l.category || '—'}</td>
+        <td>${l.googleplaceid
+          ? `<a href="https://maps.google.com/?q=place_id:${l.googleplaceid}" target="_blank" class="badge badge-green">✓ ${l.googleplaceid.slice(0,14)}…</a>`
+          : `<span class="badge badge-grey">—</span>`}</td>
+        <td>${l.googlerating ? `<span class="rating">★</span> ${l.googlerating}` : '—'}</td>
+        <td>${l.googlereviewcount ? l.googlereviewcount.toLocaleString() : '—'}</td>
+        <td>
+          <button class="btn btn-primary btn-sm" onclick="enrichOne('${l.id}', this)" ${l.googleplaceid ? '' : ''}>
+            ${l.googleplaceid ? '↻ Re-enrich' : '📍 Enrich'}
+          </button>
+        </td>
+      </tr>`).join('') || `<tr><td colspan="7" class="muted">No listings</td></tr>`;
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="7" style="color:var(--red)">${e.message}</td></tr>`;
+  }
+}
+
+async function enrichOne(id, btn) {
+  btn.disabled = true; btn.textContent = '…';
+  try {
+    const d = await api(`/api/admin/places/enrich/${id}`, { method: 'POST' });
+    btn.textContent = '✓ Done';
+    btn.className = 'btn btn-success btn-sm';
+    toast(`Enriched: ${d.listing.name} — ★${d.rating ?? '?'} (${d.reviews ?? 0} reviews)`);
+    loadPlacesStatus();
+  } catch(e) {
+    btn.textContent = '✗ Miss';
+    btn.disabled = false;
+    toast(e.message, true);
+  }
+}
+
+async function runBatchEnrich(limit) {
+  try {
+    const d = await api(`/api/admin/places/enrich-batch?limit=${limit}`, { method: 'POST' });
+    toast(d.message);
+    // Reload after a few seconds so the counts update
+    setTimeout(() => { loadPlacesStatus(); loadPlacesListings(); }, 5000);
+  } catch(e) { toast(e.message, true); }
+}
+
+// ── Listings ──────────────────────────────────────────────────────────────────
+
+async function loadListings() {
+  const verified = document.getElementById('l-verified').value;
+  const province = document.getElementById('l-province').value;
+  const params   = new URLSearchParams({ page: String(listingsPage), limit: '50' });
+  if (verified) params.set('verified', verified);
+  if (province) params.set('province', province);
+  const tbody = document.getElementById('listings-body');
+  tbody.innerHTML = `<tr><td colspan="6" class="muted">Loading…</td></tr>`;
+  try {
+    const d = await api(`/api/admin/listings?${params}`);
+    tbody.innerHTML = d.listings.map(l => `
+      <tr>
+        <td>${l.name}</td>
+        <td>${l.province}</td>
+        <td>${l.category || '—'}</td>
+        <td>${l.osmid ? `<span class="badge badge-blue">OSM</span>` : '<span class="badge badge-grey">Manual</span>'}</td>
+        <td>${l.verified
+          ? '<span class="badge badge-green">✓ Verified</span>'
+          : '<span class="badge badge-amber">Pending</span>'}</td>
+        <td>
+          ${!l.verified ? `<button class="btn btn-success btn-sm" onclick="verifyListing('${l.id}', this)">Verify</button>` : ''}
+        </td>
+      </tr>`).join('') || `<tr><td colspan="6" class="muted">No listings</td></tr>`;
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red)">${e.message}</td></tr>`;
+  }
+}
+
+async function verifyListing(id, btn) {
+  btn.disabled = true;
+  try {
+    await api(`/api/admin/listings/${id}/verify`, { method: 'PATCH' });
+    btn.textContent = '✓ Done'; btn.className = 'btn btn-ghost btn-sm';
+    toast('Listing verified — 50 Libre credited');
+  } catch(e) {
+    btn.disabled = false; toast(e.message, true);
+  }
+}
+
+// ── Users ────────────────────────────────────────────────────────────────────
+
+async function loadUsers() {
+  const tbody = document.getElementById('users-body');
+  try {
+    const d = await api('/api/admin/users?limit=50');
+    tbody.innerHTML = d.users.map(u => `
+      <tr>
+        <td>${u.name}</td>
+        <td>${u.email || '—'}</td>
+        <td>${u.province || '—'}</td>
+        <td><span class="badge ${u.role === 'ADMIN' ? 'badge-red' : u.role === 'AMBASSADOR' ? 'badge-blue' : 'badge-grey'}">${u.role}</span></td>
+        <td>⚡ ${Number(u.libreBalance).toLocaleString()}</td>
+        <td>${new Date(u.createdat).toLocaleDateString('es-CU')}</td>
+      </tr>`).join('');
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red)">${e.message}</td></tr>`;
+  }
+}
+
+// ── Solidarity ────────────────────────────────────────────────────────────────
+
+async function loadSolidarity() {
+  const tbody = document.getElementById('solidarity-body');
+  try {
+    const d = await api('/api/admin/solidarity?limit=50');
+    tbody.innerHTML = d.gifts.map(g => `
+      <tr>
+        <td>${g.anonymous ? 'Anonymous' : (g.fromname || '—')}</td>
+        <td>${g.targettype} ${g.toprovince ? `· ${g.toprovince}` : ''}</td>
+        <td>$${g.usdamount.toFixed(2)}</td>
+        <td>⚡ ${Number(g.libreamount).toLocaleString()}</td>
+        <td><span class="badge ${g.status === 'COMPLETED' ? 'badge-green' : g.status === 'FAILED' ? 'badge-red' : 'badge-amber'}">${g.status}</span></td>
+        <td>${new Date(g.createdat).toLocaleDateString('es-CU')}</td>
+      </tr>`).join('');
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red)">${e.message}</td></tr>`;
+  }
+}
+
+// ── Libre grant ───────────────────────────────────────────────────────────────
+
+async function grantLibre() {
+  const userId = document.getElementById('grant-userid').value.trim();
+  const amount = parseInt(document.getElementById('grant-amount').value);
+  const reason = document.getElementById('grant-reason').value.trim();
+  if (!userId || !amount) return toast('User ID and amount required', true);
+  try {
+    const d = await api('/api/admin/libre/grant', {
+      method: 'POST',
+      body: JSON.stringify({ userId, amount, reason }),
+    });
+    document.getElementById('grant-result').textContent = `✓ Granted ${d.granted} Libre`;
+    toast(`⚡ ${d.granted} Libre granted`);
+  } catch(e) { toast(e.message, true); }
+}
+
+// ── Bootstrap ─────────────────────────────────────────────────────────────────
+
+async function bootstrap() {
+  // Try to validate existing token
+  if (token) {
+    try {
+      const d = await api('/api/admin/stats');
+      if (d) {
+        document.getElementById('auth-overlay').style.display = 'none';
+        document.getElementById('shell').style.display = 'flex';
+        const stored = JSON.parse(localStorage.getItem('cuba_user') || 'null');
+        if (stored) document.getElementById('admin-name').textContent = stored.name || stored.email;
+        loadOverview();
+        return;
+      }
+    } catch { token = ''; localStorage.removeItem('cuba_admin_token'); }
+  }
+}
+
+bootstrap();
+</script>
+</body>
+</html>

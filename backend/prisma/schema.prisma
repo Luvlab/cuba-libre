@@ -190,15 +190,22 @@ model Listing {
   active       Boolean     @default(true)
   viewcount    Int         @default(0)    @map("viewcount")
   language     String      @default("es")
-  osmid        String?     @unique @map("osmid")
-  ispro        Boolean     @default(false) @map("ispro")
-  logourl      String?     @map("logourl")
-  photos       String[]
-  openinghours String?     @map("openinghours")
-  avgrating    Float       @default(0)    @map("avgrating")
-  reviewcount  Int         @default(0)    @map("reviewcount")
-  bookable     Boolean     @default(false)
-  tier         ListingTier @default(SILVER)
+  osmid             String?     @unique @map("osmid")
+  googleplaceid     String?     @unique @map("googleplaceid")
+  googlerating      Float?      @map("googlerating")
+  googlereviewcount Int?        @map("googlereviewcount")
+  googleenrichedat  DateTime?   @map("googleenrichedat")
+  cuisine           String?
+  stars             Int?
+  wikidata          String?
+  ispro             Boolean     @default(false) @map("ispro")
+  logourl           String?     @map("logourl")
+  photos            String[]
+  openinghours      String?     @map("openinghours")
+  avgrating         Float       @default(0)    @map("avgrating")
+  reviewcount       Int         @default(0)    @map("reviewcount")
+  bookable          Boolean     @default(false)
+  tier              ListingTier @default(SILVER)
   submittedbyid String?    @map("submittedbyid")
   enteredbyid   String?    @map("enteredbyid")
   createdat    DateTime    @default(now()) @map("createdat")
